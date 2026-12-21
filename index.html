@@ -148,6 +148,7 @@
     font-weight: 700;
     font-size: 0.95rem;
     cursor: pointer;
+    white-space: nowrap;
   }
   .btn-primary:hover { background: var(--primary-dark); }
   .btn-danger {
@@ -169,6 +170,7 @@
     font-weight: 700;
     font-size: 0.95rem;
     cursor: pointer;
+    white-space: nowrap;
   }
   .table-wrap { overflow-x: auto; }
   table {
@@ -418,6 +420,46 @@
     }
   }
 
+
+/* 大会別成績レポート表（例.pdf準拠の格子線・中央寄せレイアウト） */
+.meet-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1.5px solid #000;
+}
+.meet-report-table th,
+.meet-report-table td {
+  border: 1px solid #000;
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+.meet-report-table thead th {
+  background: #f1f5f9;
+  color: #000;
+  font-weight: 700;
+  text-align: center;
+}
+@media print {
+  .meet-report-table {
+    border: 1.5px solid #000 !important;
+  }
+  .meet-report-table th,
+  .meet-report-table td {
+    border: 1px solid #000 !important;
+    padding: 5px 6px !important;
+  }
+  .meet-report-table thead th {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .meet-report-table .badge {
+    border: none !important;
+    background: transparent !important;
+    color: #000 !important;
+    padding: 0 !important;
+    font-weight: 600;
+  }
+}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 </head>
@@ -750,7 +792,7 @@
 
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:8px;">
         <div style="font-size:0.82rem; color:var(--muted);">※「PDFに保存」を押すと、現在表示中のレポートがA4サイズのPDFとして直接ダウンロードされます。</div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:nowrap;">
           <button class="btn-print" id="btn-save-pdf" onclick="downloadReportPDF()">PDFに保存</button>
           <button class="btn-primary" style="background:#475569;" onclick="window.print()">印刷</button>
         </div>
@@ -1548,25 +1590,83 @@ function renderMeetReport(box) {
     const ageAtMeet = calcAge(s.dob, mt.date);
     const grade = calcGrade(s.gender, ageAtMeet, r.stroke, r.dist, r.timeSec);
     return { ...r, swimmer: s, ageAtMeet, grade };
-  }).filter(Boolean).sort((a,b) => a.swimmer.name.localeCompare(b.swimmer.name) || a.stroke.localeCompare(b.stroke));
+  }).filter(Boolean);
 
-  const rows = rowsData.map(r => `<tr>
-    <td><strong>${r.swimmer.name}</strong></td>
-    <td>${r.swimmer.gender === 'men' ? '男子' : '女子'}（${r.ageAtMeet}歳）</td>
-    <td>${STROKE_NAMES[r.stroke]} ${r.dist}</td>
-    <td><strong>${formatSec(r.timeSec)}</strong></td>
-    <td>${r.rank ? `<strong>${r.rank}位</strong>` : '-'}</td>
-    <td><span class="badge ${r.grade.num > 0 ? 'badge-grade' : 'badge-none'}">${r.grade.label}</span></td>
-  </tr>`).join('');
+  // 選手ごとにグループ化（男子 → 女子、それぞれ氏名順）
+  const swimmerMap = new Map();
+  for (const r of rowsData) {
+    if (!swimmerMap.has(r.swimmerId)) {
+      swimmerMap.set(r.swimmerId, {
+        swimmer: r.swimmer,
+        ageAtMeet: r.ageAtMeet,
+        results: []
+      });
+    }
+    swimmerMap.get(r.swimmerId).results.push(r);
+  }
+
+  const swimmerGroups = [...swimmerMap.values()].sort((a, b) => {
+    if (a.swimmer.gender !== b.swimmer.gender) {
+      return a.swimmer.gender === 'men' ? -1 : 1;
+    }
+    if (a.ageAtMeet !== b.ageAtMeet) {
+      return b.ageAtMeet - a.ageAtMeet;
+    }
+    const dobA = a.swimmer.dob || '9999-12-31';
+    const dobB = b.swimmer.dob || '9999-12-31';
+    if (dobA !== dobB) {
+      return dobA.localeCompare(dobB);
+    }
+    return a.swimmer.name.localeCompare(b.swimmer.name, 'ja');
+  });
+
+  const actualSwimmerCount = swimmerGroups.length;
+
+  let rows = '';
+  for (const group of swimmerGroups) {
+    // 選手別まとめと同じ種目順（自由形→背泳ぎ→平泳ぎ→バタフライ→個人メドレー）＋距離昇順
+    const strokeOrder = { FR: 1, BA: 2, BR: 3, FL: 4, IM: 5 };
+    group.results.sort((a, b) => {
+      const oA = strokeOrder[a.stroke] ?? 99;
+      const oB = strokeOrder[b.stroke] ?? 99;
+      if (oA !== oB) return oA - oB;
+      return parseInt(a.dist, 10) - parseInt(b.dist, 10);
+    });
+    const rowspan = group.results.length;
+    const genderLabel = group.swimmer.gender === 'men' ? '男子' : '女子';
+
+    group.results.forEach((r, idx) => {
+      const gradeCell = r.grade.num > 0 ? `<span class="badge badge-grade">${r.grade.num}</span>` : '';
+      rows += `<tr>`;
+      if (idx === 0) {
+        rows += `<td rowspan="${rowspan}" style="vertical-align:middle; text-align:center;"><strong>${group.swimmer.name}</strong></td>`;
+        rows += `<td rowspan="${rowspan}" style="vertical-align:middle; text-align:center;">${genderLabel}/${group.ageAtMeet}歳</td>`;
+      }
+      rows += `<td>${r.dist}${STROKE_NAMES[r.stroke]}</td>`;
+      rows += `<td><strong>${formatSec(r.timeSec)}</strong></td>`;
+      rows += `<td>${r.rank ? `<strong>${r.rank}位</strong>` : '-'}</td>`;
+      rows += `<td>${gradeCell}</td>`;
+      rows += `</tr>`;
+    });
+  }
 
   box.innerHTML = `
-    <h2 class="report-title">大会別成績レポート：${mt.name}</h2>
+    <h2 class="report-title">${mt.name}</h2>
     <div class="report-meta">
-      実施日：${mt.date} ／ 会場：${v ? `${v.name}（${v.pref}・${v.course === 'short' ? '短水路' : '長水路'}）` : '-'} ／ 選択選手数：${selectedIds.size}名
+      実施日：${mt.date} ／ 会場：${v ? `${v.name}（${v.pref}・${v.course === 'short' ? '短水路' : '長水路'}）` : '-'} ／ 出場選手数：${actualSwimmerCount}名
     </div>
     <div class="table-wrap">
-      <table>
-        <thead><tr><th>選手名</th><th>性別（出場時年齢）</th><th>種目・距離</th><th>タイム</th><th>順位</th><th>取得級</th></tr></thead>
+      <table class="meet-report-table">
+        <thead>
+          <tr>
+            <th style="text-align:center;">氏名</th>
+            <th style="text-align:center;">性別・年齢</th>
+            <th style="text-align:center;">種目・距離</th>
+            <th style="text-align:center;">タイム</th>
+            <th style="text-align:center;">順位</th>
+            <th style="text-align:center;">級</th>
+          </tr>
+        </thead>
         <tbody>${rows || '<tr><td colspan="6" class="empty-state">選択した選手のこの大会の記録がありません</td></tr>'}</tbody>
       </table>
     </div>

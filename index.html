@@ -439,6 +439,18 @@
   font-weight: 700;
   text-align: center;
 }
+/* PDF・印刷時の改ページ崩れ防止 */
+table { page-break-inside: auto; break-inside: auto; }
+thead { display: table-header-group; }
+tr { page-break-inside: avoid; break-inside: avoid; page-break-after: auto; }
+.meet-report-table tbody.swimmer-group {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.pdf-avoid-break {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
 @media print {
   .meet-report-table {
     border: 1.5px solid #000 !important;
@@ -1635,6 +1647,7 @@ function renderMeetReport(box) {
     const rowspan = group.results.length;
     const genderLabel = group.swimmer.gender === 'men' ? '男子' : '女子';
 
+    rows += `<tbody class="swimmer-group">`;
     group.results.forEach((r, idx) => {
       const gradeCell = r.grade.num > 0 ? `<span class="badge badge-grade">${r.grade.num}</span>` : '';
       rows += `<tr>`;
@@ -1648,6 +1661,7 @@ function renderMeetReport(box) {
       rows += `<td>${gradeCell}</td>`;
       rows += `</tr>`;
     });
+    rows += `</tbody>`;
   }
 
   box.innerHTML = `
@@ -1667,7 +1681,7 @@ function renderMeetReport(box) {
             <th style="text-align:center;">級</th>
           </tr>
         </thead>
-        <tbody>${rows || '<tr><td colspan="6" class="empty-state">選択した選手のこの大会の記録がありません</td></tr>'}</tbody>
+        ${rows || '<tbody><tr><td colspan="6" class="empty-state">選択した選手のこの大会の記録がありません</td></tr></tbody>'}
       </table>
     </div>
   `;
@@ -1833,8 +1847,9 @@ function downloadReportPDF() {
     margin:       [10, 10, 10, 10],
     filename:     `${s ? s.name + '_' : ''}${currentReportMode}_成績レポート.pdf`,
     image:        { type: 'jpeg', quality: 0.98 },
-    html2canvas:  { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
-    jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    html2canvas:  { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
+    jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
+    pagebreak:    { mode: ['css', 'legacy'], avoid: ['tr', 'tbody.swimmer-group', '.trend-chart', 'h2', 'h3'] }
   };
 
   html2pdf().set(opt).from(element).save().then(() => {
